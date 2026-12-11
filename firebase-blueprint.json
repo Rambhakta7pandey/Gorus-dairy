@@ -1,0 +1,388 @@
+{
+  "entities": {
+    "PlatformConfig": {
+      "title": "Platform Admin Configuration",
+      "description": "Global developer-managed pricing, trial duration, and feature flags",
+      "type": "object",
+      "properties": {
+        "defaultMonthlyPriceNpr": { "type": "number" },
+        "trialDays": { "type": "integer" },
+        "disabledFeatures": { "type": "array" },
+        "paymentInstructions": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["defaultMonthlyPriceNpr", "trialDays", "disabledFeatures", "updatedAt"]
+    },
+    "WorkspaceSubscription": {
+      "title": "Farm Workspace Subscription",
+      "description": "Per-farm 1-month free trial and paid subscription status controlled by developer admin",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "businessName": { "type": "string" },
+        "ownerPhone": { "type": "string" },
+        "status": { "type": "string", "enum": ["TRIAL", "ACTIVE", "EXPIRED", "SUSPENDED"] },
+        "trialEndsAtMs": { "type": "integer" },
+        "paidUntilMs": { "type": "integer" },
+        "customMonthlyPriceNpr": { "type": "number" },
+        "disabledFeatures": { "type": "array" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerId", "ownerName", "businessName", "status", "trialEndsAtMs", "paidUntilMs", "disabledFeatures", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPayment": {
+      "title": "Owner Subscription Payment",
+      "description": "In-app subscription payment receipt submitted by farm owners for admin approval",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "amountNpr": { "type": "number" },
+        "months": { "type": "integer" },
+        "method": { "type": "string", "enum": ["ESEWA", "KHALTI", "BANK_TRANSFER", "CASH", "OTHER"] },
+        "reference": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerId", "businessName", "amountNpr", "months", "method", "reference", "status", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile & Role",
+      "description": "Authenticated user account with immutable role and workspace binding",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "workspaceId": { "type": "string", "description": "Owner UID whose dairy workspace this account belongs to" },
+        "role": { "type": "string", "enum": ["OWNER", "STAFF", "CUSTOMER"], "description": "Role in workspace" },
+        "linkedCustomerId": { "type": "string", "description": "Optional linked customer ID for CUSTOMER role" },
+        "businessName": { "type": "string", "description": "Dairy business name" },
+        "ownerName": { "type": "string", "description": "User display name" },
+        "phone": { "type": "string", "description": "Contact E.164 phone number" },
+        "phoneNormalized": { "type": "string", "description": "Normalized digit key for zero-duplicate matching" },
+        "phoneVerified": { "type": "boolean" },
+        "address": { "type": "string", "description": "Address" },
+        "defaultPricePerLitre": { "type": "number", "description": "Default milk rate per litre" },
+        "cowRatePerLitre": { "type": "number", "description": "Optional Cow milk rate per litre" },
+        "buffaloRatePerLitre": { "type": "number", "description": "Optional Buffalo milk rate per litre" },
+        "pureRatePerLitre": { "type": "number", "description": "Optional Pure milk rate per litre" },
+        "language": { "type": "string", "enum": ["en", "ne"], "description": "Preferred UI language" },
+        "appTheme": { "type": "string", "enum": ["NAGARIK", "EMERALD", "HARVEST", "DARK"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "workspaceId", "role", "businessName", "ownerName", "defaultPricePerLitre", "language", "createdAt", "updatedAt"]
+    },
+    "WorkspaceInvite": {
+      "title": "Workspace Invite Code",
+      "description": "Owner-issued invite code allowing Staff or Customers to join a dairy workspace",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "role": { "type": "string", "enum": ["STAFF", "CUSTOMER"] },
+        "linkedCustomerId": { "type": "string" },
+        "linkedCustomerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerId", "businessName", "role", "createdAt"]
+    },
+    "WorkspaceMember": {
+      "title": "Workspace Member",
+      "description": "Verified Staff or Customer membership record with granular permissions",
+      "type": "object",
+      "properties": {
+        "memberUid": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "role": { "type": "string", "enum": ["STAFF", "CUSTOMER"] },
+        "displayName": { "type": "string" },
+        "phone": { "type": "string" },
+        "linkedCustomerId": { "type": "string" },
+        "canManageCustomers": { "type": "boolean" },
+        "canLogDeliveries": { "type": "boolean" },
+        "canRecordPayments": { "type": "boolean" },
+        "canManageProducts": { "type": "boolean" },
+        "canViewFinance": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" },
+        "canChatCustomers": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUid", "ownerId", "inviteCode", "role", "displayName", "createdAt"]
+    },
+    "Customer": {
+      "title": "Dairy Customer",
+      "description": "Milk distribution customer with status, multi-type milk rates, shift preference, and phone key",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "phoneNormalized": { "type": "string" },
+        "address": { "type": "string" },
+        "notes": { "type": "string" },
+        "ratePerLitre": { "type": "number" },
+        "cowRatePerLitre": { "type": "number" },
+        "buffaloRatePerLitre": { "type": "number" },
+        "pureRatePerLitre": { "type": "number" },
+        "preferredShift": { "type": "string", "enum": ["MORNING", "EVENING", "BOTH"] },
+        "preferredMilkType": { "type": "string", "enum": ["COW", "BUFFALO", "PURE"] },
+        "linkedAuthUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "registrationDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "ratePerLitre", "status", "registrationDate", "createdAt", "updatedAt"]
+    },
+    "MilkDelivery": {
+      "title": "Milk Delivery Record",
+      "description": "Morning or evening milk distribution record linked to a customer",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "deliveryDate": { "type": "string" },
+        "shift": { "type": "string", "enum": ["MORNING", "EVENING"] },
+        "milkType": { "type": "string", "enum": ["COW", "BUFFALO", "PURE", "MIXED"] },
+        "quantityLitres": { "type": "number" },
+        "ratePerLitre": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "customerName", "deliveryDate", "shift", "quantityLitres", "ratePerLitre", "totalAmount", "createdAt", "updatedAt"]
+    },
+    "CustomerPayment": {
+      "title": "Customer Payment",
+      "description": "Payment received from or submitted by a customer against milk bills",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerAuthUid": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentDate": { "type": "string" },
+        "method": { "type": "string", "enum": ["CASH", "BANK_TRANSFER", "ESEWA", "KHALTI", "OTHER"] },
+        "paymentStatus": { "type": "string", "enum": ["CONFIRMED", "PENDING", "REJECTED"] },
+        "reference": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "customerName", "amount", "paymentDate", "method", "createdAt", "updatedAt"]
+    },
+    "FinanceTransaction": {
+      "title": "Business Finance Transaction",
+      "description": "Farm business income or operational expense record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "category": {
+          "type": "string",
+          "enum": ["MILK_SALES", "PRODUCT_SALES", "CUSTOMER_PAYMENTS", "LOAN_RECEIVED", "OTHER_INCOME", "MILK_PURCHASE", "DANA_PITHO", "GHAS", "LOAN_REPAYMENT", "TRANSPORTATION", "SALARY", "EQUIPMENT", "OTHER_EXPENSE"]
+        },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "transactionDate": { "type": "string" },
+        "source": { "type": "string", "enum": ["MANUAL", "VOICE_AI", "AUTO_ORDER"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "category", "title", "amount", "transactionDate", "createdAt", "updatedAt"]
+    },
+    "PersonalTransaction": {
+      "title": "Personal Finance Transaction",
+      "description": "Private personal income or household expense record isolated per user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "category": {
+          "type": "string",
+          "enum": ["SALARY", "PERSONAL_SALES", "LOAN_RECEIVED", "GIFT", "OTHER_INCOME", "FOOD_TIFFIN", "VEGETABLES", "SCHOOL_FEES", "CLOTHES_DRESS", "GAS_ELECTRICITY", "HEALTH_MEDICINE", "TRANSPORTATION", "PERSONAL_LOAN", "OTHER_EXPENSE"]
+        },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "transactionDate": { "type": "string" },
+        "source": { "type": "string", "enum": ["MANUAL", "VOICE_AI"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "category", "title", "amount", "transactionDate", "createdAt", "updatedAt"]
+    },
+    "ProductItem": {
+      "title": "Dairy Store Product",
+      "description": "Dairy item, cow dung, or milk product listed by farm owner/staff with visibility and delivery toggles",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["MILK", "CURD", "GHEE", "PANEER", "COW_DUNG", "FEED", "OTHER"] },
+        "description": { "type": "string" },
+        "price": { "type": "number" },
+        "unit": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "available": { "type": "boolean" },
+        "deliveryAvailable": { "type": "boolean" },
+        "visibleToIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "category", "price", "unit", "available", "deliveryAvailable", "visibleToIds", "createdAt", "updatedAt"]
+    },
+    "CustomerOrder": {
+      "title": "Customer Store Order",
+      "description": "Customer direct order or cart checkout for dairy products",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerAuthUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "fulfillmentType": { "type": "string", "enum": ["DELIVERY", "PICKUP"] },
+        "deliveryAddress": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "ESEWA", "KHALTI", "BANK_TRANSFER", "OTHER"] },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "PAID", "FAILED"] },
+        "paymentReference": { "type": "string" },
+        "orderStatus": { "type": "string", "enum": ["PENDING", "CONFIRMED", "OUT_FOR_DELIVERY", "COMPLETED", "CANCELLED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "customerAuthUid", "customerName", "itemsSummary", "totalAmount", "fulfillmentType", "paymentMethod", "paymentStatus", "orderStatus", "createdAt", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "Customer Farmer Chat Thread",
+      "description": "Conversation thread metadata between a customer and farm workspace",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerAuthUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastSenderRole": { "type": "string", "enum": ["OWNER", "STAFF", "CUSTOMER"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "customerAuthUid", "customerName", "lastMessage", "lastSenderRole", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Direct message between customer and farmer",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "threadId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerAuthUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["OWNER", "STAFF", "CUSTOMER"] },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "threadId", "customerId", "customerAuthUid", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "PatroCustomEvent": {
+      "title": "Nepali Patro Custom Event",
+      "description": "User-saved note or reminder linked to a Bikram Sambat calendar date",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "bsYear": { "type": "integer" },
+        "bsMonth": { "type": "integer" },
+        "bsDay": { "type": "integer" },
+        "adDate": { "type": "string" },
+        "title": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "bsYear", "bsMonth", "bsDay", "adDate", "title", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/config/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global platform configuration managed by developer admin"
+    },
+    "/subscriptions/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSubscription" },
+      "description": "Per-farm trial and paid subscription status"
+    },
+    "/subscriptionPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "Owner subscription payment submissions"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile, role, rates, theme, and workspace binding"
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/WorkspaceInvite" },
+      "description": "Owner-issued workspace invite codes"
+    },
+    "/users/{userId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Verified Staff and Customer members under an Owner workspace"
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Dairy customers in workspace"
+    },
+    "/users/{userId}/deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/MilkDelivery" },
+      "description": "Milk delivery records in workspace"
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/CustomerPayment" },
+      "description": "Customer payment records in workspace"
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/FinanceTransaction" },
+      "description": "Owner business income and expense ledger"
+    },
+    "/users/{userId}/personalTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/PersonalTransaction" },
+      "description": "Private personal income and expense ledger per user"
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/ProductItem" },
+      "description": "Dairy farm store products with photo and visibility targeting"
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CustomerOrder" },
+      "description": "Customer storefront orders"
+    },
+    "/users/{userId}/chats/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Customer-to-farmer chat threads"
+    },
+    "/users/{userId}/chats/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside customer-farmer chat thread"
+    },
+    "/users/{userId}/patroEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/PatroCustomEvent" },
+      "description": "Personal Nepali Patro reminders and events"
+    }
+  }
+}

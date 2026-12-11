@@ -1,0 +1,769 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token &&
+         request.auth.token.email == 'rambhaktapandey47@gmail.com' &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true) ||
+        ('phone_number' in request.auth.token &&
+         request.auth.token.phone_number == '+9779860981847')
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isWorkspaceMember(workspaceOwnerId) {
+      return isOwner(workspaceOwnerId) || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(workspaceOwnerId)/members/$(request.auth.uid))
+      );
+    }
+
+    function isOwnerOrStaff(workspaceOwnerId) {
+      return isOwner(workspaceOwnerId) || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(workspaceOwnerId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(workspaceOwnerId)/members/$(request.auth.uid)).data.role == 'STAFF'
+      );
+    }
+
+    function isPermittedStaff(workspaceOwnerId, permField) {
+      return isOwner(workspaceOwnerId) || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(workspaceOwnerId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(workspaceOwnerId)/members/$(request.auth.uid)).data.role == 'STAFF' &&
+        (
+          !(permField in get(/databases/$(database)/documents/users/$(workspaceOwnerId)/members/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(workspaceOwnerId)/members/$(request.auth.uid)).data[permField] == true
+        )
+      );
+    }
+
+    function requesterCustomerId(workspaceOwnerId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.workspaceId == workspaceOwnerId &&
+             ('linkedCustomerId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedCustomerId
+        : '';
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.defaultMonthlyPriceNpr is number && data.defaultMonthlyPriceNpr >= 0 && data.defaultMonthlyPriceNpr <= 100000 &&
+             data.trialDays is int && data.trialDays >= 1 && data.trialDays <= 365 &&
+             data.disabledFeatures is list && data.disabledFeatures.size() <= 20 &&
+             (data.disabledFeatures.size() == 0 || data.disabledFeatures[0] is string) &&
+             (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 500)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSubscription(data) {
+      return isValidId(data.workspaceId) &&
+             isValidId(data.ownerId) &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 100 &&
+             (!('ownerPhone' in data) || (data.ownerPhone is string && data.ownerPhone.size() <= 30)) &&
+             data.status in ['TRIAL', 'ACTIVE', 'EXPIRED', 'SUSPENDED'] &&
+             data.trialEndsAtMs is int && data.trialEndsAtMs > 0 &&
+             data.paidUntilMs is int && data.paidUntilMs >= 0 &&
+             (!('customMonthlyPriceNpr' in data) || (data.customMonthlyPriceNpr is number && data.customMonthlyPriceNpr >= 0 && data.customMonthlyPriceNpr <= 100000)) &&
+             data.disabledFeatures is list && data.disabledFeatures.size() <= 20 &&
+             (data.disabledFeatures.size() == 0 || data.disabledFeatures[0] is string) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSubscriptionPayment(data) {
+      return isValidId(data.workspaceId) &&
+             isValidId(data.ownerId) &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 100 &&
+             data.amountNpr is number && data.amountNpr > 0 && data.amountNpr <= 1000000 &&
+             data.months is int && data.months >= 1 && data.months <= 24 &&
+             data.method in ['ESEWA', 'KHALTI', 'BANK_TRANSFER', 'CASH', 'OTHER'] &&
+             data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.workspaceId) &&
+             data.role in ['OWNER', 'STAFF', 'CUSTOMER'] &&
+             (!('linkedCustomerId' in data) || isValidId(data.linkedCustomerId)) &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 100 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+             data.defaultPricePerLitre is number && data.defaultPricePerLitre > 0 && data.defaultPricePerLitre <= 10000 &&
+             (!('cowRatePerLitre' in data) || (data.cowRatePerLitre is number && data.cowRatePerLitre > 0 && data.cowRatePerLitre <= 10000)) &&
+             (!('buffaloRatePerLitre' in data) || (data.buffaloRatePerLitre is number && data.buffaloRatePerLitre > 0 && data.buffaloRatePerLitre <= 10000)) &&
+             (!('pureRatePerLitre' in data) || (data.pureRatePerLitre is number && data.pureRatePerLitre > 0 && data.pureRatePerLitre <= 10000)) &&
+             data.language in ['en', 'ne'] &&
+             (!('appTheme' in data) || data.appTheme in ['NAGARIK', 'EMERALD', 'HARVEST', 'DARK']) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('phoneNormalized' in data) || (data.phoneNormalized is string && data.phoneNormalized.size() <= 20)) &&
+             (!('phoneVerified' in data) || data.phoneVerified is bool) &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvite(data) {
+      return data.code is string && data.code.size() >= 4 && data.code.size() <= 20 && data.code.matches('^[A-Z0-9]+$') &&
+             isValidId(data.ownerId) &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 100 &&
+             data.role in ['STAFF', 'CUSTOMER'] &&
+             (!('linkedCustomerId' in data) || isValidId(data.linkedCustomerId)) &&
+             (!('linkedCustomerName' in data) || (data.linkedCustomerName is string && data.linkedCustomerName.size() <= 100)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidMember(data) {
+      return isValidId(data.memberUid) &&
+             isValidId(data.ownerId) &&
+             data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 20 &&
+             data.role in ['STAFF', 'CUSTOMER'] &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('linkedCustomerId' in data) || isValidId(data.linkedCustomerId)) &&
+             (!('canManageCustomers' in data) || data.canManageCustomers is bool) &&
+             (!('canLogDeliveries' in data) || data.canLogDeliveries is bool) &&
+             (!('canRecordPayments' in data) || data.canRecordPayments is bool) &&
+             (!('canManageProducts' in data) || data.canManageProducts is bool) &&
+             (!('canViewFinance' in data) || data.canViewFinance is bool) &&
+             (!('canViewReports' in data) || data.canViewReports is bool) &&
+             (!('canChatCustomers' in data) || data.canChatCustomers is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidCustomer(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 30 &&
+             (!('phoneNormalized' in data) || (data.phoneNormalized is string && data.phoneNormalized.size() <= 20)) &&
+             data.ratePerLitre is number && data.ratePerLitre > 0 && data.ratePerLitre <= 10000 &&
+             (!('cowRatePerLitre' in data) || (data.cowRatePerLitre is number && data.cowRatePerLitre > 0 && data.cowRatePerLitre <= 10000)) &&
+             (!('buffaloRatePerLitre' in data) || (data.buffaloRatePerLitre is number && data.buffaloRatePerLitre > 0 && data.buffaloRatePerLitre <= 10000)) &&
+             (!('pureRatePerLitre' in data) || (data.pureRatePerLitre is number && data.pureRatePerLitre > 0 && data.pureRatePerLitre <= 10000)) &&
+             (!('preferredShift' in data) || data.preferredShift in ['MORNING', 'EVENING', 'BOTH']) &&
+             (!('preferredMilkType' in data) || data.preferredMilkType in ['COW', 'BUFFALO', 'PURE']) &&
+             (!('linkedAuthUid' in data) || isValidId(data.linkedAuthUid)) &&
+             data.status in ['ACTIVE', 'INACTIVE'] &&
+             isValidDateString(data.registrationDate) &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDelivery(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.customerId) &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             isValidDateString(data.deliveryDate) &&
+             data.shift in ['MORNING', 'EVENING'] &&
+             (!('milkType' in data) || data.milkType in ['COW', 'BUFFALO', 'PURE', 'MIXED']) &&
+             data.quantityLitres is number && data.quantityLitres > 0 && data.quantityLitres <= 10000 &&
+             data.ratePerLitre is number && data.ratePerLitre > 0 && data.ratePerLitre <= 10000 &&
+             data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPayment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.customerId) &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             (!('customerAuthUid' in data) || isValidId(data.customerAuthUid)) &&
+             data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+             isValidDateString(data.paymentDate) &&
+             data.method in ['CASH', 'BANK_TRANSFER', 'ESEWA', 'KHALTI', 'OTHER'] &&
+             (!('paymentStatus' in data) || data.paymentStatus in ['CONFIRMED', 'PENDING', 'REJECTED']) &&
+             (!('reference' in data) || (data.reference is string && data.reference.size() <= 120)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.type in ['INCOME', 'EXPENSE'] &&
+             (
+               (data.type == 'INCOME' && data.category in ['MILK_SALES', 'PRODUCT_SALES', 'CUSTOMER_PAYMENTS', 'LOAN_RECEIVED', 'OTHER_INCOME']) ||
+               (data.type == 'EXPENSE' && data.category in ['MILK_PURCHASE', 'DANA_PITHO', 'GHAS', 'LOAN_REPAYMENT', 'TRANSPORTATION', 'SALARY', 'EQUIPMENT', 'OTHER_EXPENSE'])
+             ) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+             isValidDateString(data.transactionDate) &&
+             (!('source' in data) || data.source in ['MANUAL', 'VOICE_AI', 'AUTO_ORDER']) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPersonalTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.type in ['INCOME', 'EXPENSE'] &&
+             (
+               (data.type == 'INCOME' && data.category in ['SALARY', 'PERSONAL_SALES', 'LOAN_RECEIVED', 'GIFT', 'OTHER_INCOME']) ||
+               (data.type == 'EXPENSE' && data.category in ['FOOD_TIFFIN', 'VEGETABLES', 'SCHOOL_FEES', 'CLOTHES_DRESS', 'GAS_ELECTRICITY', 'HEALTH_MEDICINE', 'TRANSPORTATION', 'PERSONAL_LOAN', 'OTHER_EXPENSE'])
+             ) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+             isValidDateString(data.transactionDate) &&
+             (!('source' in data) || data.source in ['MANUAL', 'VOICE_AI']) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProduct(data) {
+      return isValidId(data.userId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.category in ['MILK', 'CURD', 'GHEE', 'PANEER', 'COW_DUNG', 'FEED', 'OTHER'] &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+             data.price is number && data.price > 0 && data.price <= 1000000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30 &&
+             (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 250000)) &&
+             data.available is bool &&
+             data.deliveryAvailable is bool &&
+             data.visibleToIds is list && data.visibleToIds.size() >= 1 && data.visibleToIds.size() <= 50 &&
+             data.visibleToIds[0] is string &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOrder(data) {
+      return isValidId(data.userId) &&
+             isValidId(data.customerId) &&
+             isValidId(data.customerAuthUid) &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 500 &&
+             data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 10000000 &&
+             data.fulfillmentType in ['DELIVERY', 'PICKUP'] &&
+             (!('deliveryAddress' in data) || (data.deliveryAddress is string && data.deliveryAddress.size() <= 200)) &&
+             data.paymentMethod in ['CASH', 'ESEWA', 'KHALTI', 'BANK_TRANSFER', 'OTHER'] &&
+             data.paymentStatus in ['PENDING', 'PAID', 'FAILED'] &&
+             (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120)) &&
+             data.orderStatus in ['PENDING', 'CONFIRMED', 'OUT_FOR_DELIVERY', 'COMPLETED', 'CANCELLED'] &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatThread(data) {
+      return isValidId(data.userId) &&
+             isValidId(data.customerId) &&
+             isValidId(data.customerAuthUid) &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             data.lastMessage is string && data.lastMessage.size() >= 1 && data.lastMessage.size() <= 300 &&
+             data.lastSenderRole in ['OWNER', 'STAFF', 'CUSTOMER'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return isValidId(data.userId) &&
+             isValidId(data.threadId) &&
+             isValidId(data.customerId) &&
+             isValidId(data.customerAuthUid) &&
+             isValidId(data.senderUid) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+             data.senderRole in ['OWNER', 'STAFF', 'CUSTOMER'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPatroEvent(data) {
+      return isValidId(data.userId) &&
+             data.bsYear is int && data.bsYear >= 2000 && data.bsYear <= 2200 &&
+             data.bsMonth is int && data.bsMonth >= 1 && data.bsMonth <= 12 &&
+             data.bsDay is int && data.bsDay >= 1 && data.bsDay <= 32 &&
+             isValidDateString(data.adDate) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /config/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow create, update: if isAdmin() && docId == 'platform' && isValidPlatformConfig(incoming());
+    }
+
+    match /subscriptions/{workspaceId} {
+      allow get: if isAdmin() || isWorkspaceMember(workspaceId);
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isValidSubscription(incoming()) &&
+                       isValidId(workspaceId) &&
+                       incoming().workspaceId == workspaceId &&
+                       incoming().keys().hasAll(['workspaceId', 'ownerId', 'ownerName', 'businessName', 'status', 'trialEndsAtMs', 'paidUntilMs', 'disabledFeatures', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['workspaceId', 'ownerId', 'ownerName', 'businessName', 'ownerPhone', 'status', 'trialEndsAtMs', 'paidUntilMs', 'customMonthlyPriceNpr', 'disabledFeatures', 'notes', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(workspaceId) &&
+                           incoming().ownerId == request.auth.uid &&
+                           incoming().status == 'TRIAL' &&
+                           incoming().paidUntilMs == 0 &&
+                           incoming().disabledFeatures.size() == 0
+                         )
+                       );
+
+      allow update: if isValidSubscription(incoming()) &&
+                       isAdmin() &&
+                       isValidId(workspaceId) &&
+                       incoming().workspaceId == existing().workspaceId &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt;
+
+      allow delete: if isAdmin();
+    }
+
+    match /subscriptionPayments/{paymentId} {
+      allow get: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().workspaceId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['workspaceId', 'ownerId', 'businessName', 'amountNpr', 'months', 'method', 'reference', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['workspaceId', 'ownerId', 'businessName', 'amountNpr', 'months', 'method', 'reference', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidSubscriptionPayment(incoming());
+
+      allow update: if isValidSubscriptionPayment(incoming()) &&
+                       isAdmin() &&
+                       isValidId(paymentId) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().workspaceId == existing().workspaceId &&
+                       incoming().createdAt == existing().createdAt;
+    }
+
+    match /invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       incoming().code == inviteCode &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['code', 'ownerId', 'businessName', 'role', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'ownerId', 'businessName', 'role', 'linkedCustomerId', 'linkedCustomerName', 'createdAt']) &&
+                       isValidInvite(incoming());
+      allow delete: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+    }
+
+    match /users/{userId} {
+      allow get: if (isAdmin() || isOwner(userId) || isWorkspaceMember(userId)) && isValidId(userId);
+      allow list: if isAdmin() || isOwner(userId);
+
+      // Self-signup: own workspace (workspaceId == userId) OR verified member of another owner's workspace
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'workspaceId', 'role', 'businessName', 'ownerName', 'defaultPricePerLitre', 'language', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'workspaceId', 'role', 'linkedCustomerId', 'businessName', 'ownerName', 'phone', 'phoneNormalized', 'phoneVerified', 'address', 'defaultPricePerLitre', 'cowRatePerLitre', 'buffaloRatePerLitre', 'pureRatePerLitre', 'language', 'appTheme', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         incoming().workspaceId == userId ||
+                         (
+                           existsAfter(/databases/$(database)/documents/users/$(incoming().workspaceId)/members/$(userId)) &&
+                           getAfter(/databases/$(database)/documents/users/$(incoming().workspaceId)/members/$(userId)).data.role == incoming().role
+                         )
+                       );
+
+      // Role and workspaceId are strictly immutable after account creation
+      allow update: if isValidUserProfile(incoming()) &&
+                       (isOwner(userId) || isAdmin()) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().workspaceId == existing().workspaceId &&
+                       incoming().role == existing().role &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           (!('linkedCustomerId' in existing()) || incoming().linkedCustomerId == existing().linkedCustomerId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'ownerName', 'phone', 'phoneNormalized', 'phoneVerified', 'address', 'defaultPricePerLitre', 'cowRatePerLitre', 'buffaloRatePerLitre', 'pureRatePerLitre', 'language', 'appTheme', 'linkedCustomerId', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+
+      match /members/{memberUid} {
+        allow get: if isAdmin() || isOwner(userId) || (isSignedIn() && request.auth.uid == memberUid);
+        allow list: if isAdmin() || isOwner(userId);
+        allow create: if isSignedIn() &&
+                         request.auth.uid == memberUid &&
+                         isValidId(memberUid) &&
+                         incoming().memberUid == memberUid &&
+                         incoming().ownerId == userId &&
+                         incoming().keys().hasAll(['memberUid', 'ownerId', 'inviteCode', 'role', 'displayName', 'createdAt']) &&
+                         incoming().keys().hasOnly(['memberUid', 'ownerId', 'inviteCode', 'role', 'displayName', 'phone', 'linkedCustomerId', 'canManageCustomers', 'canLogDeliveries', 'canRecordPayments', 'canManageProducts', 'canViewFinance', 'canViewReports', 'canChatCustomers', 'createdAt', 'updatedAt']) &&
+                         isValidMember(incoming()) &&
+                         exists(/databases/$(database)/documents/invites/$(incoming().inviteCode)) &&
+                         get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.ownerId == userId &&
+                         get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.role == incoming().role;
+        allow update: if isValidMember(incoming()) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         isValidId(memberUid) &&
+                         incoming().memberUid == existing().memberUid &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().role == existing().role &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'linkedCustomerId', 'canManageCustomers', 'canLogDeliveries', 'canRecordPayments', 'canManageProducts', 'canViewFinance', 'canViewReports', 'canChatCustomers', 'updatedAt']);
+        allow delete: if isAdmin() || isOwner(userId) || (isSignedIn() && request.auth.uid == memberUid);
+      }
+
+      match /customers/{customerId} {
+        allow get: if (
+                       isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && (requesterCustomerId(userId) == customerId || existing().linkedAuthUid == request.auth.uid))
+                     ) && isValidId(customerId);
+        allow list: if isAdmin() || isOwnerOrStaff(userId);
+
+        allow create: if isValidId(customerId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'phone', 'ratePerLitre', 'status', 'registrationDate', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'phone', 'phoneNormalized', 'address', 'notes', 'ratePerLitre', 'cowRatePerLitre', 'buffaloRatePerLitre', 'pureRatePerLitre', 'preferredShift', 'preferredMilkType', 'linkedAuthUid', 'status', 'registrationDate', 'createdAt', 'updatedAt']) &&
+                         isValidCustomer(incoming()) &&
+                         (
+                           isAdmin() ||
+                           isPermittedStaff(userId, 'canManageCustomers') ||
+                           (
+                             isWorkspaceMember(userId) &&
+                             incoming().linkedAuthUid == request.auth.uid &&
+                             customerId == ('cust_' + request.auth.uid)
+                           )
+                         );
+
+        allow update: if isValidCustomer(incoming()) &&
+                         isValidId(customerId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             (isAdmin() || isPermittedStaff(userId, 'canManageCustomers')) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'phoneNormalized', 'address', 'notes', 'ratePerLitre', 'cowRatePerLitre', 'buffaloRatePerLitre', 'pureRatePerLitre', 'preferredShift', 'preferredMilkType', 'linkedAuthUid', 'status', 'registrationDate', 'updatedAt'])
+                           ) ||
+                           (
+                             isWorkspaceMember(userId) &&
+                             requesterCustomerId(userId) == customerId &&
+                             (!('linkedAuthUid' in existing()) || existing().linkedAuthUid == request.auth.uid) &&
+                             incoming().linkedAuthUid == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['linkedAuthUid', 'phone', 'phoneNormalized', 'address', 'preferredShift', 'preferredMilkType', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(customerId);
+      }
+
+      match /deliveries/{deliveryId} {
+        allow get: if (
+                       isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && existing().customerId == requesterCustomerId(userId))
+                     ) && isValidId(deliveryId);
+        allow list: if isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && existing().customerId == requesterCustomerId(userId));
+
+        allow create: if (isAdmin() || isPermittedStaff(userId, 'canLogDeliveries')) &&
+                         isValidId(deliveryId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'deliveryDate', 'shift', 'quantityLitres', 'ratePerLitre', 'totalAmount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'deliveryDate', 'shift', 'milkType', 'quantityLitres', 'ratePerLitre', 'totalAmount', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidDelivery(incoming()) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/customers/$(incoming().customerId));
+
+        allow update: if isValidDelivery(incoming()) &&
+                         (isAdmin() || isPermittedStaff(userId, 'canLogDeliveries')) &&
+                         isValidId(deliveryId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['customerId', 'customerName', 'deliveryDate', 'shift', 'milkType', 'quantityLitres', 'ratePerLitre', 'totalAmount', 'notes', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(deliveryId);
+      }
+
+      match /payments/{paymentId} {
+        allow get: if (
+                       isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && existing().customerId == requesterCustomerId(userId))
+                     ) && isValidId(paymentId);
+        allow list: if isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && existing().customerId == requesterCustomerId(userId));
+
+        allow create: if isValidId(paymentId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'amount', 'paymentDate', 'method', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'customerAuthUid', 'amount', 'paymentDate', 'method', 'paymentStatus', 'reference', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidPayment(incoming()) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/customers/$(incoming().customerId)) &&
+                         (
+                           isAdmin() ||
+                           isPermittedStaff(userId, 'canRecordPayments') ||
+                           (
+                             isWorkspaceMember(userId) &&
+                             incoming().customerId == requesterCustomerId(userId) &&
+                             incoming().customerAuthUid == request.auth.uid &&
+                             incoming().paymentStatus == 'PENDING'
+                           )
+                         );
+
+        allow update: if isValidPayment(incoming()) &&
+                         (isAdmin() || isPermittedStaff(userId, 'canRecordPayments')) &&
+                         isValidId(paymentId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['customerId', 'customerName', 'customerAuthUid', 'amount', 'paymentDate', 'method', 'paymentStatus', 'reference', 'notes', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(paymentId);
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if (isAdmin() || isPermittedStaff(userId, 'canViewFinance')) && isValidId(transactionId);
+        allow list: if isAdmin() || isPermittedStaff(userId, 'canViewFinance');
+
+        allow create: if (isAdmin() || isPermittedStaff(userId, 'canViewFinance')) &&
+                         isValidId(transactionId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'type', 'category', 'title', 'amount', 'transactionDate', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'type', 'category', 'title', 'amount', 'transactionDate', 'source', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidTransaction(incoming());
+
+        allow update: if isValidTransaction(incoming()) &&
+                         (isAdmin() || isPermittedStaff(userId, 'canViewFinance')) &&
+                         isValidId(transactionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['type', 'category', 'title', 'amount', 'transactionDate', 'source', 'notes', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(transactionId);
+      }
+
+      match /personalTransactions/{transactionId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(transactionId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if (isOwner(userId) || isAdmin()) &&
+                         isValidId(transactionId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'type', 'category', 'title', 'amount', 'transactionDate', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'type', 'category', 'title', 'amount', 'transactionDate', 'source', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidPersonalTransaction(incoming());
+
+        allow update: if isValidPersonalTransaction(incoming()) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         isValidId(transactionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['type', 'category', 'title', 'amount', 'transactionDate', 'source', 'notes', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(transactionId);
+      }
+
+      match /products/{productId} {
+        allow get: if isValidId(productId) && (
+                       isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && ('ALL' in existing().visibleToIds || requesterCustomerId(userId) in existing().visibleToIds))
+                     );
+        allow list: if isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && ('ALL' in existing().visibleToIds || requesterCustomerId(userId) in existing().visibleToIds));
+
+        allow create: if (isAdmin() || isPermittedStaff(userId, 'canManageProducts')) &&
+                         isValidId(productId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'category', 'price', 'unit', 'available', 'deliveryAvailable', 'visibleToIds', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'category', 'description', 'price', 'unit', 'imageBase64', 'available', 'deliveryAvailable', 'visibleToIds', 'createdAt', 'updatedAt']) &&
+                         isValidProduct(incoming());
+
+        allow update: if isValidProduct(incoming()) &&
+                         (isAdmin() || isPermittedStaff(userId, 'canManageProducts')) &&
+                         isValidId(productId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'price', 'unit', 'imageBase64', 'available', 'deliveryAvailable', 'visibleToIds', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin() || isPermittedStaff(userId, 'canManageProducts')) && isValidId(productId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(orderId) && (
+                       isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && existing().customerAuthUid == request.auth.uid)
+                     );
+        allow list: if isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && existing().customerAuthUid == request.auth.uid);
+
+        allow create: if isValidId(orderId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'customerId', 'customerAuthUid', 'customerName', 'itemsSummary', 'totalAmount', 'fulfillmentType', 'paymentMethod', 'paymentStatus', 'orderStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'customerId', 'customerAuthUid', 'customerName', 'itemsSummary', 'totalAmount', 'fulfillmentType', 'deliveryAddress', 'paymentMethod', 'paymentStatus', 'paymentReference', 'orderStatus', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidOrder(incoming()) &&
+                         (
+                           isAdmin() ||
+                           isPermittedStaff(userId, 'canManageProducts') ||
+                           (
+                             isWorkspaceMember(userId) &&
+                             incoming().customerAuthUid == request.auth.uid &&
+                             incoming().customerId == requesterCustomerId(userId) &&
+                             incoming().orderStatus == 'PENDING'
+                           )
+                         );
+
+        allow update: if isValidOrder(incoming()) &&
+                         isValidId(orderId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().customerId == existing().customerId &&
+                         incoming().customerAuthUid == existing().customerAuthUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             (isAdmin() || isPermittedStaff(userId, 'canManageProducts')) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'paymentStatus', 'paymentReference', 'notes', 'updatedAt'])
+                           ) ||
+                           (
+                             isWorkspaceMember(userId) &&
+                             existing().customerAuthUid == request.auth.uid &&
+                             existing().orderStatus == 'PENDING' &&
+                             incoming().orderStatus == 'CANCELLED' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'notes', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(orderId);
+      }
+
+      match /chats/{threadId} {
+        allow get: if isValidId(threadId) && (
+                       isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && (existing().customerAuthUid == request.auth.uid || threadId == requesterCustomerId(userId)))
+                     );
+        allow list: if isAdmin() ||
+                       isOwnerOrStaff(userId) ||
+                       (isWorkspaceMember(userId) && existing().customerAuthUid == request.auth.uid);
+
+        allow create: if isValidId(threadId) &&
+                         incoming().userId == userId &&
+                         incoming().customerId == threadId &&
+                         incoming().keys().hasAll(['userId', 'customerId', 'customerAuthUid', 'customerName', 'lastMessage', 'lastSenderRole', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'customerId', 'customerAuthUid', 'customerName', 'lastMessage', 'lastSenderRole', 'createdAt', 'updatedAt']) &&
+                         isValidChatThread(incoming()) &&
+                         (
+                           isAdmin() ||
+                           isPermittedStaff(userId, 'canChatCustomers') ||
+                           (
+                             isWorkspaceMember(userId) &&
+                             incoming().customerAuthUid == request.auth.uid &&
+                             incoming().customerId == requesterCustomerId(userId)
+                           )
+                         );
+
+        allow update: if isValidChatThread(incoming()) &&
+                         isValidId(threadId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().customerId == existing().customerId &&
+                         incoming().customerAuthUid == existing().customerAuthUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           isAdmin() ||
+                           isPermittedStaff(userId, 'canChatCustomers') ||
+                           (isWorkspaceMember(userId) && existing().customerAuthUid == request.auth.uid)
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderRole', 'customerName', 'updatedAt']);
+
+        match /messages/{messageId} {
+          allow get: if isValidId(messageId) && (
+                         isAdmin() ||
+                         isOwnerOrStaff(userId) ||
+                         (isWorkspaceMember(userId) && existing().customerAuthUid == request.auth.uid)
+                       );
+          allow list: if isAdmin() ||
+                         isOwnerOrStaff(userId) ||
+                         (isWorkspaceMember(userId) && existing().customerAuthUid == request.auth.uid);
+
+          allow create: if isValidId(messageId) &&
+                           incoming().userId == userId &&
+                           incoming().threadId == threadId &&
+                           incoming().customerId == threadId &&
+                           incoming().senderUid == request.auth.uid &&
+                           incoming().keys().hasAll(['userId', 'threadId', 'customerId', 'customerAuthUid', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'threadId', 'customerId', 'customerAuthUid', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt']) &&
+                           isValidChatMessage(incoming()) &&
+                           (
+                             (isAdmin() || isPermittedStaff(userId, 'canChatCustomers')) ||
+                             (
+                               isWorkspaceMember(userId) &&
+                               incoming().senderRole == 'CUSTOMER' &&
+                               incoming().customerAuthUid == request.auth.uid &&
+                               incoming().customerId == requesterCustomerId(userId)
+                             )
+                           );
+        }
+      }
+
+      match /patroEvents/{eventId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(eventId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if (isOwner(userId) || isAdmin()) &&
+                         isValidId(eventId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'bsYear', 'bsMonth', 'bsDay', 'adDate', 'title', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'bsYear', 'bsMonth', 'bsDay', 'adDate', 'title', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidPatroEvent(incoming());
+
+        allow update: if isValidPatroEvent(incoming()) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         isValidId(eventId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['bsYear', 'bsMonth', 'bsDay', 'adDate', 'title', 'notes', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(eventId);
+      }
+    }
+  }
+}

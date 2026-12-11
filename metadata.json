@@ -1,0 +1,6 @@
+{
+  "name": "Gorus",
+  "description": "Gorus - Complete Dairy Farm, Milk Distribution, Nepali Patro, Marketplace & Finance App",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
